@@ -16,9 +16,11 @@ form{display:flex;gap:6px}
 input,button{font:inherit;padding:10px;border-radius:6px;border:2px solid var(--ink);background:var(--bg);color:var(--ink)}
 input{flex:1;min-width:0}
 #list button{display:block;width:100%;text-align:left;border-width:0 0 1px}
-#map{flex:1}
+#map{flex:1;min-height:240px}
 footer{padding:12px;border-top:6px solid #ffc20e}
 #fare{font-size:2rem;font-weight:800}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#live.active{background:#176b3a;color:#fff;border-color:#176b3a}
 </style>
 </head>
 <body>
@@ -33,20 +35,25 @@ footer{padding:12px;border-top:6px solid #ffc20e}
 <footer>
   <div id="fare">30 taka for 1 km</div>
   <div id="info">Search a place or tap the map.</div>
-  <button id="set">Change pickup point</button>
+  <div class="actions">
+    <button id="live" type="button">Use live location</button>
+    <button id="set" type="button">Change pickup point</button>
+  </div>
 </footer>
 <script>
 const $ = id => document.getElementById(id);
 const fare = km => 30 + 15 * Math.max(0, Math.ceil(km - 1));
 let me = L.latLng(23.8103, 90.4125), picking = false, job = 0, moved = false;
+let liveWatchId = null, currentDestination = null;
 
 const map = L.map("map").setView(me, 13);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19,
   attribution: "© OpenStreetMap contributors"}).addTo(map);
 const rings = L.layerGroup().addTo(map), trip = L.layerGroup().addTo(map);
 
-function setPickup(pos) {
+function setPickup(pos, recenter = true, keepDestination = false) {
   me = L.latLng(pos); job++;
+  if (!keepDestination) currentDestination = null;
   rings.clearLayers(); trip.clearLayers();
   L.circleMarker(me, {radius: 7, color: "#c8102e", fillOpacity: 1}).addTo(rings);
   for (let km = 1; km <= 5; km++) {
@@ -56,33 +63,79 @@ function setPickup(pos) {
       .setLatLng([me.lat + km * 1000 / 111320, me.lng])
       .setContent(`${km} km: ৳${fare(km)}`).addTo(rings);
   }
-  map.setView(me, 13);
-  $("fare").textContent = "30 taka for 1 km";
-  $("info").textContent = "Search a place or tap the map.";
+  if (recenter) map.setView(me, 15);
+  $( "fare").textContent = "30 taka for 1 km";
+  $( "info").textContent = liveWatchId !== null ? "Live pickup location is active." : "Search a place or tap the map.";
+  if (currentDestination) goTo(currentDestination.pos, currentDestination.name, false);
 }
 
-async function goTo(pos, name) {
-  const id = ++job, dest = L.latLng(pos);
+async function goTo(pos, name, fit = true) {
+  const dest = L.latLng(pos);
+  currentDestination = {pos: dest, name};
+  const id = ++job;
   $("info").textContent = "Finding the road distance…";
   let meters, path, note = "by road";
   try {
     const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`);
-    const route = (await r.json()).routes[0];
+    if (!r.ok) throw new Error("Routing service unavailable");
+    const data = await r.json();
+    if (!data.routes || !data.routes.length) throw new Error("No route found");
+    const route = data.routes[0];
     meters = route.distance;
     path = route.geometry.coordinates.map(c => [c[1], c[0]]);
   } catch (e) {
     meters = me.distanceTo(dest);
     path = [me, dest];
-    note = "straight line only, real fare may be higher";
+    note = "straight-line distance only; actual fare may be higher";
   }
   if (id !== job) return;
   trip.clearLayers();
   L.circleMarker(dest, {radius: 7, color: "#14213d", fillOpacity: 1}).addTo(trip);
   const line = L.polyline(path, {color: "#14213d", weight: 5}).addTo(trip);
-  map.fitBounds(line.getBounds(), {padding: [40, 40]});
-  $("fare").textContent = `${fare(meters / 1000)} taka`;
+  if (fit) map.fitBounds(line.getBounds(), {padding: [40, 40]});
+  $("fare").textContent = `৳${fare(meters / 1000)}`;
   $("info").textContent = `${name}: ${(meters / 1000).toFixed(2)} km ${note}`;
+  if (liveWatchId !== null) $("info").textContent += " · Live GPS on";
 }
+
+function stopLiveLocation() {
+  if (liveWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(liveWatchId);
+  liveWatchId = null;
+  $("live").textContent = "Use live location";
+  $("live").classList.remove("active");
+}
+
+function startLiveLocation() {
+  if (!navigator.geolocation) {
+    $("info").textContent = "This browser does not support GPS location.";
+    return;
+  }
+  $("info").textContent = "Waiting for GPS permission and location…";
+  $("live").textContent = "Stop live location";
+  $("live").classList.add("active");
+  liveWatchId = navigator.geolocation.watchPosition(
+    p => {
+      const pos = [p.coords.latitude, p.coords.longitude];
+      const firstFix = !moved && me.lat === 23.8103 && me.lng === 90.4125;
+      moved = true;
+      setPickup(pos, firstFix, true);
+      $("info").textContent = `Live GPS active · Accuracy ±${Math.round(p.coords.accuracy)} m`;
+      if (currentDestination) $("info").textContent += " · Updating road distance…";
+    },
+    err => {
+      const messages = {
+        1: "Location permission denied. Allow location access in your browser settings.",
+        2: "GPS location is unavailable. Try moving to an open area.",
+        3: "GPS request timed out. Try again."
+      };
+      $("info").textContent = messages[err.code] || "Could not get your location.";
+      stopLiveLocation();
+    },
+    {enableHighAccuracy: true, maximumAge: 3000, timeout: 20000}
+  );
+}
+
+$("live").onclick = () => liveWatchId === null ? startLiveLocation() : stopLiveLocation();
 
 $("form").onsubmit = async e => {
   e.preventDefault();
@@ -119,11 +172,6 @@ $("set").onclick = () => {
 };
 
 setPickup(me);
-const noGps = () => $("info").textContent = "Location unavailable. Tap Change pickup point.";
-if (navigator.geolocation) navigator.geolocation.getCurrentPosition(
-  p => { if (!moved) setPickup([p.coords.latitude, p.coords.longitude]); },
-  noGps, {enableHighAccuracy: true, timeout: 10000});
-else noGps();
 </script>
 </body>
 </html>
