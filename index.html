@@ -105,6 +105,9 @@ function stopLiveLocation() {
   $("live").classList.remove("active");
 }
 
+// Release the GPS watch when this page is being left, including back/forward navigation.
+window.addEventListener("pagehide", stopLiveLocation);
+
 function startLiveLocation() {
   if (!navigator.geolocation) {
     $("info").textContent = "This browser does not support GPS location.";
