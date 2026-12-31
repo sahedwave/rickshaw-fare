@@ -33,8 +33,8 @@ footer{padding:12px;border-top:6px solid #ffc20e}
 </header>
 <div id="map"></div>
 <footer>
-  <div id="fare">30 taka for 1 km</div>
-  <div id="info">Search a place or tap the map.</div>
+  <div id="fare" aria-live="polite" aria-atomic="true">30 taka for 1 km</div>
+  <div id="info" role="status" aria-live="polite" aria-atomic="true">Search a place or tap the map.</div>
   <div class="actions">
     <button id="live" type="button">Use live location</button>
     <button id="set" type="button">Change pickup point</button>
