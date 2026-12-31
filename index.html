@@ -132,6 +132,12 @@ function startLiveLocation() {
     liveWatchId = navigator.geolocation.watchPosition(
       p => {
         if (generation !== liveWatchGeneration) return;
+        if (!Number.isFinite(p.coords.accuracy) || p.coords.accuracy > 100) {
+          $("info").textContent = Number.isFinite(p.coords.accuracy)
+            ? "GPS accuracy is too low (±" + Math.round(p.coords.accuracy) + " m). Waiting for a more accurate fix…"
+            : "GPS accuracy is unavailable. Waiting for a more accurate fix…";
+          return;
+        }
         const pos = [p.coords.latitude, p.coords.longitude];
         const firstFix = !moved && me.lat === 23.8103 && me.lng === 90.4125;
         moved = true;
