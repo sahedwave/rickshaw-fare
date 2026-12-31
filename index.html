@@ -45,7 +45,7 @@ const $ = id => document.getElementById(id);
 let searchRequestId = 0;
 const fare = km => 30 + 15 * Math.max(0, Math.ceil(km - 1));
 let me = L.latLng(23.8103, 90.4125), picking = false, job = 0, moved = false;
-let liveWatchId = null, liveWatchGeneration = 0, currentDestination = null;
+let liveWatchId = null, liveWatchGeneration = 0, currentDestination = null, activeRouteController = null;
 
 const map = L.map("map").setView(me, 13);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19,
@@ -53,6 +53,10 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19,
 const rings = L.layerGroup().addTo(map), trip = L.layerGroup().addTo(map);
 
 function setPickup(pos, recenter = true, keepDestination = false) {
+  if (activeRouteController) {
+    activeRouteController.abort();
+    activeRouteController = null;
+  }
   me = L.latLng(pos); job++;
   if (!keepDestination) currentDestination = null;
   rings.clearLayers(); trip.clearLayers();
@@ -74,10 +78,13 @@ async function goTo(pos, name, fit = true) {
   const dest = L.latLng(pos);
   currentDestination = {pos: dest, name};
   const id = ++job;
+  if (activeRouteController) activeRouteController.abort();
+  const routeController = new AbortController();
+  activeRouteController = routeController;
   $("info").textContent = "Finding the road distance…";
   let meters, path, note = "by road";
   try {
-    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`);
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`, {signal: routeController.signal});
     if (!r.ok) throw new Error("Routing service unavailable");
     const data = await r.json();
     if (!data.routes || !data.routes.length) throw new Error("No route found");
@@ -88,6 +95,8 @@ async function goTo(pos, name, fit = true) {
     meters = me.distanceTo(dest);
     path = [me, dest];
     note = "straight-line distance only; actual fare may be higher";
+  } finally {
+    if (activeRouteController === routeController) activeRouteController = null;
   }
   if (id !== job) return;
   trip.clearLayers();
