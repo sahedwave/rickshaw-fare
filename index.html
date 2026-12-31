@@ -117,26 +117,31 @@ function startLiveLocation() {
   $("info").textContent = "Waiting for GPS permission and location…";
   $("live").textContent = "Stop live location";
   $("live").classList.add("active");
-  liveWatchId = navigator.geolocation.watchPosition(
-    p => {
-      const pos = [p.coords.latitude, p.coords.longitude];
-      const firstFix = !moved && me.lat === 23.8103 && me.lng === 90.4125;
-      moved = true;
-      setPickup(pos, firstFix, true);
-      $("info").textContent = `Live GPS active · Accuracy ±${Math.round(p.coords.accuracy)} m`;
-      if (currentDestination) $("info").textContent += " · Updating road distance…";
-    },
-    err => {
-      const messages = {
-        1: "Location permission denied. Allow location access in your browser settings.",
-        2: "GPS location is unavailable. Try moving to an open area.",
-        3: "GPS request timed out. Try again."
-      };
-      $("info").textContent = messages[err.code] || "Could not get your location.";
-      stopLiveLocation();
-    },
-    {enableHighAccuracy: true, maximumAge: 3000, timeout: 20000}
-  );
+  try {
+    liveWatchId = navigator.geolocation.watchPosition(
+      p => {
+        const pos = [p.coords.latitude, p.coords.longitude];
+        const firstFix = !moved && me.lat === 23.8103 && me.lng === 90.4125;
+        moved = true;
+        setPickup(pos, firstFix, true);
+        $("info").textContent = `Live GPS active · Accuracy ±${Math.round(p.coords.accuracy)} m`;
+        if (currentDestination) $("info").textContent += " · Updating road distance…";
+      },
+      err => {
+        const messages = {
+          1: "Location permission denied. Allow location access in your browser settings.",
+          2: "GPS location is unavailable. Try moving to an open area.",
+          3: "GPS request timed out. Try again."
+        };
+        $("info").textContent = messages[err.code] || "Could not get your location.";
+        stopLiveLocation();
+      },
+      {enableHighAccuracy: true, maximumAge: 3000, timeout: 20000}
+    );
+  } catch (err) {
+    $("info").textContent = "Could not start GPS tracking. Check location permissions and browser settings.";
+    stopLiveLocation();
+  }
 }
 
 $("live").onclick = () => liveWatchId === null ? startLiveLocation() : stopLiveLocation();
